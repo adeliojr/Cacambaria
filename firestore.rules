@@ -39,6 +39,10 @@ service cloud.firestore {
       return isVerifiedUser() && (
         request.auth.token.email == 'adeliojr@gmail.com'
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (
+          request.auth.token.email is string
+          && exists(/databases/$(database)/documents/admin_emails/$(request.auth.token.email))
+        )
       );
     }
 
@@ -127,6 +131,14 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAdminEmailDoc(data) {
+      return isValidEmail(data.email)
+        && data.label is string
+        && data.label.size() >= 2
+        && data.label.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
     // 4. Collection: /visitors/{visitorId} (Strict PII Isolation)
     match /visitors/{visitorId} {
       allow get: if isVerifiedUser()
@@ -170,7 +182,6 @@ service cloud.firestore {
         && incoming().lgpdAccepted == existing().lgpdAccepted
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin can edit all non-immutable contact fields
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -183,7 +194,6 @@ service cloud.firestore {
             ])
           )
           ||
-          // Tier 2: Owner can update their own contact details (CPF remains immutable)
           (
             isOwner(existing().ownerId)
             && incoming().cpf == existing().cpf
@@ -251,7 +261,6 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/visitors/$(incoming().visitorId)).data.ownerId == request.auth.uid
         );
 
-      // Visits are immutable audit logs; only Admin can delete erroneous entries
       allow update: if false;
 
       allow delete: if isVerifiedUser()
@@ -259,7 +268,7 @@ service cloud.firestore {
         && isAdmin();
     }
 
-    // 6. Collection: /admins/{adminId} (Trusted RBAC Registry)
+    // 6. Collection: /admins/{adminId} (Trusted RBAC Registry by UID)
     match /admins/{adminId} {
       allow get: if isVerifiedUser()
         && isValidId(adminId)
@@ -277,6 +286,27 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // 7. Collection: /admin_emails/{adminEmail} (Authorized Management Emails)
+    match /admin_emails/{adminEmail} {
+      allow get: if isVerifiedUser()
+        && isValidEmail(adminEmail)
+        && (request.auth.token.email == adminEmail || isAdmin());
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidEmail(adminEmail)
+        && incoming().keys().hasAll(['email', 'label', 'createdAt'])
+        && incoming().keys().hasOnly(['email', 'label', 'createdAt'])
+        && isValidAdminEmailDoc(incoming())
+        && incoming().email == adminEmail
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidEmail(adminEmail);
     }
   }
 }

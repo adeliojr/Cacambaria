@@ -27,8 +27,8 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     id: 'estudio-wilson-moraes',
     name: 'Estúdio Wilson Moraes',
     shortName: 'Estúdio Wilson',
-    description: 'Criação artística, gravura, música, gravações e residências.',
-    image: '/src/assets/images/espaco_estudio_wilson_1798168579197.jpg',
+    description: 'Estúdio musical: gravações, ensaios, produção e encontros sonoros.',
+    image: '/src/assets/images/espaco_estudio_wilson_musica_1798212430687.jpg',
     accentColor: '#925E18',
   },
   {

@@ -43,9 +43,28 @@ export interface VisitRecord {
   syncedToWebhook?: boolean;
 }
 
-export type AppView = 'checkin' | 'ambientes' | 'cadastros' | 'qrcode';
+export interface AdminEmailEntry {
+  email: string;
+  label: string;
+  createdAt: string;
+}
 
-export type PeriodFilter = 'hoje' | '7dias' | '30dias' | 'tudo';
+export type AppMode = 'checkin' | 'gestao';
+
+export type ManagementView =
+  | 'ambientes'
+  | 'frequentadores'
+  | 'cadastros'
+  | 'qrcode';
+
+export type PeriodFilter =
+  | 'hoje'
+  | '7dias'
+  | '30dias'
+  | '90dias'
+  | 'ano'
+  | 'tudo'
+  | 'personalizado';
 
 export interface SearchMatch {
   visitor: Visitor;

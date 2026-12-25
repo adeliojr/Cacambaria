@@ -26,7 +26,7 @@ import {
 } from 'firebase/firestore';
 import appletFirebaseConfig from '../firebase-applet-config.json';
 import {ENVIRONMENTS} from './data/environments';
-import {EnvironmentId, VisitRecord, Visitor} from './types';
+import {AdminEmailEntry, EnvironmentId, VisitRecord, Visitor} from './types';
 import {
   captureCurrentDateTime,
   formatCPF,
@@ -144,22 +144,38 @@ export async function signOutFirebase(): Promise<void> {
 
 export async function checkIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
-  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+  const emailLower = user.email?.trim().toLowerCase() ?? '';
+  if (emailLower === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
     return true;
   }
-  const adminPath = `admins/${user.uid}`;
+
   try {
-    const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    const uidSnap = await getDoc(doc(db, 'admins', user.uid));
+    if (uidSnap.exists()) return true;
   } catch (error) {
-    // Non-admin users without admin doc still have read access to their own admins/{uid} doc,
-    // so only surface genuine unexpected errors
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.includes('permission')) {
-      handleFirestoreError(error, OperationType.GET, adminPath);
+      handleFirestoreError(error, OperationType.GET, `admins/${user.uid}`);
     }
-    return false;
   }
+
+  if (emailLower) {
+    try {
+      const emailSnap = await getDoc(doc(db, 'admin_emails', emailLower));
+      if (emailSnap.exists()) return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('permission')) {
+        handleFirestoreError(
+          error,
+          OperationType.GET,
+          `admin_emails/${emailLower}`
+        );
+      }
+    }
+  }
+
+  return false;
 }
 
 function toIsoString(value: unknown): string {
@@ -186,11 +202,7 @@ export function subscribeVisitors(
   const path = 'visitors';
   const q = isAdmin
     ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(250))
-    : query(
-        collection(db, path),
-        where('ownerId', '==', user.uid),
-        limit(50)
-      );
+    : query(collection(db, path), where('ownerId', '==', user.uid), limit(50));
 
   return onSnapshot(
     q,
@@ -235,11 +247,7 @@ export function subscribeVisits(
   const path = 'visits';
   const q = isAdmin
     ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(500))
-    : query(
-        collection(db, path),
-        where('ownerId', '==', user.uid),
-        limit(100)
-      );
+    : query(collection(db, path), where('ownerId', '==', user.uid), limit(100));
 
   return onSnapshot(
     q,
@@ -278,6 +286,66 @@ export function subscribeVisits(
   );
 }
 
+export function subscribeAdminEmails(
+  onData: (entries: AdminEmailEntry[]) => void,
+  onError: (error: Error) => void
+) {
+  const path = 'admin_emails';
+  const q = query(collection(db, path), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: AdminEmailEntry[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          email: String(d.email ?? docSnap.id),
+          label: String(d.label ?? ''),
+          createdAt: toIsoString(d.createdAt),
+        };
+      });
+      list.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function addAdminEmailInFirestore(
+  email: string,
+  label: string
+): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase().slice(0, 120);
+  const cleanLabel = label.trim().slice(0, 80);
+  const path = `admin_emails/${normalizedEmail}`;
+  try {
+    await setDoc(doc(db, 'admin_emails', normalizedEmail), {
+      email: normalizedEmail,
+      label: cleanLabel,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function removeAdminEmailInFirestore(
+  email: string
+): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const path = `admin_emails/${normalizedEmail}`;
+  try {
+    await deleteDoc(doc(db, 'admin_emails', normalizedEmail));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createVisitorInFirestore(
   user: User,
   data: Omit<Visitor, 'id' | 'createdAt' | 'lgpdAcceptedAt'>
@@ -285,7 +353,6 @@ export async function createVisitorInFirestore(
   const visitorId = makeSafeId('vis');
   const path = `visitors/${visitorId}`;
 
-  // Enforce firebase-blueprint.json boundaries before writing
   const fullName = data.fullName.trim().slice(0, 120);
   const whatsapp = formatWhatsApp(onlyDigits(data.whatsapp)).slice(0, 20);
   const cpf = formatCPF(onlyDigits(data.cpf)).slice(0, 14);
@@ -366,8 +433,7 @@ export async function createVisitInFirestore(
       visitorEmail: String(payload.visitorEmail),
       environmentId,
       environmentName,
-      otherDetail:
-        environmentId === 'outros' ? trimmedDetail : undefined,
+      otherDetail: environmentId === 'outros' ? trimmedDetail : undefined,
       timestamp: dt.timestamp,
       dateFormatted: dt.dateFormatted,
       timeFormatted: dt.timeFormatted,
@@ -405,7 +471,15 @@ export async function deleteVisitInFirestore(visitId: string): Promise<void> {
 
 export async function seedDemoDataInFirestore(user: User): Promise<void> {
   const dt = captureCurrentDateTime();
-  const sampleVisitors = [
+  const sampleVisitors: {
+    id: string;
+    fullName: string;
+    whatsapp: string;
+    cpf: string;
+    city: string;
+    email: string;
+    visits: {envId: EnvironmentId; envName: string; otherDetail?: string}[];
+  }[] = [
     {
       id: makeSafeId('demo-v1'),
       fullName: 'Marina Alves Ribeiro',
@@ -413,8 +487,11 @@ export async function seedDemoDataInFirestore(user: User): Promise<void> {
       cpf: '390.533.447-05',
       city: 'São Paulo',
       email: 'marina.ribeiro@exemplo.com.br',
-      envId: 'biblioteca-eu-passarinho' as EnvironmentId,
-      envName: 'Biblioteca Eu Passarinho',
+      visits: [
+        {envId: 'biblioteca-eu-passarinho' as EnvironmentId, envName: 'Biblioteca Eu Passarinho'},
+        {envId: 'passarinhando-cafe' as EnvironmentId, envName: 'Passarinhando Café'},
+        {envId: 'cinema-na-laje' as EnvironmentId, envName: 'Cinema na Laje'},
+      ],
     },
     {
       id: makeSafeId('demo-v2'),
@@ -423,8 +500,10 @@ export async function seedDemoDataInFirestore(user: User): Promise<void> {
       cpf: '529.982.247-25',
       city: 'Campinas',
       email: 'joaopedro.n@exemplo.com.br',
-      envId: 'passarinhando-cafe' as EnvironmentId,
-      envName: 'Passarinhando Café',
+      visits: [
+        {envId: 'estudio-wilson-moraes' as EnvironmentId, envName: 'Estúdio Wilson Moraes'},
+        {envId: 'estudio-wilson-moraes' as EnvironmentId, envName: 'Estúdio Wilson Moraes'},
+      ],
     },
     {
       id: makeSafeId('demo-v3'),
@@ -433,33 +512,28 @@ export async function seedDemoDataInFirestore(user: User): Promise<void> {
       cpf: '111.444.777-35',
       city: 'São Paulo',
       email: 'clara.mendes@exemplo.com.br',
-      envId: 'cinema-na-laje' as EnvironmentId,
-      envName: 'Cinema na Laje',
+      visits: [
+        {envId: 'cinema-na-laje' as EnvironmentId, envName: 'Cinema na Laje'},
+        {envId: 'passarinhando-cafe' as EnvironmentId, envName: 'Passarinhando Café'},
+      ],
     },
     {
       id: makeSafeId('demo-v4'),
-      fullName: 'Rafael Costa Oliveira',
-      whatsapp: '(21) 99654-1120',
-      cpf: '842.735.190-02',
-      city: 'Niterói',
-      email: 'rafael.costa@exemplo.com.br',
-      envId: 'estudio-wilson-moraes' as EnvironmentId,
-      envName: 'Estúdio Wilson Moraes',
-    },
-    {
-      id: makeSafeId('demo-v5'),
       fullName: 'Beatriz Duarte Lima',
       whatsapp: '(11) 96340-7782',
       cpf: '619.284.530-91',
       city: 'Guarulhos',
       email: 'bia.duarte@exemplo.com.br',
-      envId: 'outros' as EnvironmentId,
-      envName: 'Outros',
-      otherDetail: 'Oficina de xilogravura no pátio',
+      visits: [
+        {
+          envId: 'outros' as EnvironmentId,
+          envName: 'Outros',
+          otherDetail: 'Oficina de xilogravura no pátio',
+        },
+      ],
     },
   ];
 
-  // Create visitors first so visits' exists(/visitors/{id}) rule passes cleanly
   for (const item of sampleVisitors) {
     const vPath = `visitors/${item.id}`;
     try {
@@ -477,29 +551,31 @@ export async function seedDemoDataInFirestore(user: User): Promise<void> {
       handleFirestoreError(error, OperationType.CREATE, vPath);
     }
 
-    const visitId = makeSafeId('demo-ent');
-    const visPath = `visits/${visitId}`;
-    const visitPayload: Record<string, unknown> = {
-      ownerId: user.uid,
-      visitorId: item.id,
-      visitorName: item.fullName,
-      visitorWhatsapp: item.whatsapp,
-      visitorCpf: item.cpf,
-      visitorCity: item.city,
-      visitorEmail: item.email,
-      environmentId: item.envId,
-      environmentName: item.envName,
-      dateFormatted: dt.dateFormatted,
-      timeFormatted: dt.timeFormatted,
-      createdAt: serverTimestamp(),
-    };
-    if (item.otherDetail) {
-      visitPayload.otherDetail = item.otherDetail;
-    }
-    try {
-      await setDoc(doc(db, 'visits', visitId), visitPayload);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, visPath);
+    for (const v of item.visits) {
+      const visitId = makeSafeId('demo-ent');
+      const visPath = `visits/${visitId}`;
+      const visitPayload: Record<string, unknown> = {
+        ownerId: user.uid,
+        visitorId: item.id,
+        visitorName: item.fullName,
+        visitorWhatsapp: item.whatsapp,
+        visitorCpf: item.cpf,
+        visitorCity: item.city,
+        visitorEmail: item.email,
+        environmentId: v.envId,
+        environmentName: v.envName,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        createdAt: serverTimestamp(),
+      };
+      if (v.otherDetail) {
+        visitPayload.otherDetail = v.otherDetail;
+      }
+      try {
+        await setDoc(doc(db, 'visits', visitId), visitPayload);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, visPath);
+      }
     }
   }
 }

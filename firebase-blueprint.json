@@ -2,7 +2,7 @@
   "entities": {
     "Visitor": {
       "title": "Visitor",
-      "description": "Cadastro de frequentador da Caçambaria com dados de contato e aceite LGPD.",
+      "description": "Cadastro de frequentador da Caçambaria com dados de contato e aceite de uso de dados.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -48,7 +48,7 @@
         },
         "lgpdAccepted": {
           "type": "boolean",
-          "description": "Confirmação explícita do aviso da LGPD."
+          "description": "Confirmação explícita de concordância com o uso dos dados."
         },
         "createdAt": {
           "type": "string",
@@ -185,7 +185,7 @@
     },
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Membro autorizado da equipe da Caçambaria com permissão de administração.",
+      "description": "Membro autorizado da equipe da Caçambaria indexado por UID.",
       "type": "object",
       "properties": {
         "email": {
@@ -208,6 +208,33 @@
         }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "E-mail Google autorizado para acessar o aplicativo Caçambaria Gestão (ex.: Carol).",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "E-mail Google em minúsculas autorizado para a gestão."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome ou função da pessoa autorizada (ex.: Carol - Caçambaria)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor quando o acesso foi concedido."
+        }
+      },
+      "required": ["email", "label", "createdAt"]
     }
   },
   "firestore": {
@@ -228,6 +255,12 @@
         "$ref": "#/entities/AdminUser"
       },
       "description": "Lista confiável de UIDs administradores da Caçambaria."
+    },
+    "/admin_emails/{adminEmail}": {
+      "schema": {
+        "$ref": "#/entities/AdminEmail"
+      },
+      "description": "Lista confiável de e-mails Google verificados com acesso ao app Caçambaria Gestão."
     }
   }
 }

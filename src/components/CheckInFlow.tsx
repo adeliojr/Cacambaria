@@ -189,7 +189,7 @@ export function CheckInFlow({
     }
     if (!lgpdAccepted) {
       setFormError(
-        'Para concluir o cadastro, confirme a concordância com o aviso da LGPD abaixo.'
+        'Para concluir o cadastro, confirme que concorda com o uso dos seus dados abaixo.'
       );
       return;
     }
@@ -568,9 +568,6 @@ export function CheckInFlow({
                     />
                   </span>
                   <span className="text-xs sm:text-[13px] text-[#3B3935] leading-relaxed">
-                    <span className="font-semibold text-[#171614]">
-                      Aviso LGPD:{' '}
-                    </span>
                     {LGPD_NOTICE_TEXT}
                   </span>
                 </label>

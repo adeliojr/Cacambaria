@@ -7,7 +7,8 @@ import {ResilientImage} from './ResilientImage';
 interface AnalyticsViewProps {
   visitors: Visitor[];
   visits: VisitRecord[];
-  onGoToCheckIn: () => void;
+  onGoToTopVisitors: () => void;
+  onGoToQrCode: () => void;
   onOpenExport: () => void;
   onLoadDemoData: () => void;
 }
@@ -16,13 +17,16 @@ const PERIOD_OPTIONS: {id: PeriodFilter; label: string}[] = [
   {id: 'hoje', label: 'Hoje'},
   {id: '7dias', label: '7 dias'},
   {id: '30dias', label: '30 dias'},
+  {id: '90dias', label: '90 dias'},
+  {id: 'ano', label: 'Este ano'},
   {id: 'tudo', label: 'Todo período'},
 ];
 
 export function AnalyticsView({
   visitors,
   visits,
-  onGoToCheckIn,
+  onGoToTopVisitors,
+  onGoToQrCode,
   onOpenExport,
   onLoadDemoData,
 }: AnalyticsViewProps) {
@@ -41,7 +45,12 @@ export function AnalyticsView({
       return visits.filter((v) => new Date(v.timestamp).getTime() >= startOfToday);
     }
 
-    const days = period === '7dias' ? 7 : 30;
+    if (period === 'ano') {
+      const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
+      return visits.filter((v) => new Date(v.timestamp).getTime() >= startOfYear);
+    }
+
+    const days = period === '7dias' ? 7 : period === '30dias' ? 30 : 90;
     const cutoff = startOfToday - (days - 1) * 24 * 60 * 60 * 1000;
     return visits.filter((v) => new Date(v.timestamp).getTime() >= cutoff);
   }, [visits, period]);
@@ -175,10 +184,10 @@ export function AnalyticsView({
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={onGoToCheckIn}
+              onClick={onGoToQrCode}
               className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-[#144D3A] text-white text-sm font-medium hover:bg-[#0F3D2E] transition-colors whitespace-nowrap cursor-pointer"
             >
-              Fazer primeiro check-in
+              Ver cartaz do QR Code
               <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
@@ -217,8 +226,15 @@ export function AnalyticsView({
                 {visitors.length}
               </p>
               <span className="text-xs text-[#78746C] block">
-                Frequentadores com LGPD
+                Frequentadores cadastrados
               </span>
+              <button
+                type="button"
+                onClick={onGoToTopVisitors}
+                className="text-xs font-medium text-[#144D3A] hover:underline underline-offset-4 cursor-pointer"
+              >
+                Ver maiores frequentadores →
+              </button>
             </div>
 
             <div className="rounded-2xl border border-[#E6E3DC] bg-white p-5 space-y-2">

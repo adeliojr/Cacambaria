@@ -1,33 +1,38 @@
 import {ATELIER_HERO_IMAGE} from '../data/environments';
+import {AppMode} from '../types';
 import {ResilientImage} from './ResilientImage';
 
 interface AuthGateProps {
+  mode: AppMode;
   onSignIn: () => void;
   isSigningIn: boolean;
   errorMessage: string | null;
 }
 
 export function AuthGate({
+  mode,
   onSignIn,
   isSigningIn,
   errorMessage,
 }: AuthGateProps) {
+  const isGestao = mode === 'gestao';
+
   return (
     <div className="min-h-screen bg-[#F9F8F5] text-[#171614] flex flex-col">
       <header className="border-b border-[#E6E3DC] bg-[#F9F8F5]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <span className="font-serif text-2xl font-medium tracking-tight text-[#171614] whitespace-nowrap shrink-0">
-            Caçambaria
+            {isGestao ? 'Caçambaria Gestão' : 'Caçambaria'}
           </span>
           <span className="text-xs text-[#5C5953] whitespace-nowrap">
-            Recepção digital e banco em nuvem
+            {isGestao ? 'Painel exclusivo da equipe' : 'Recepção do atelier'}
           </span>
         </div>
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 flex items-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          <div className="lg:col-span-6 relative overflow-hidden rounded-2xl border border-[#E6E3DC] bg-[#171614] min-h-[280px] lg:min-h-[540px]">
+          <div className="lg:col-span-6 relative overflow-hidden rounded-2xl border border-[#E6E3DC] bg-[#171614] min-h-[260px] lg:min-h-[520px]">
             <ResilientImage
               src={ATELIER_HERO_IMAGE}
               alt="Pátio cultural da Caçambaria"
@@ -43,7 +48,9 @@ export function AuthGate({
                 Atelier e Casa Cultural
               </p>
               <h2 className="font-serif text-3xl sm:text-4xl font-medium leading-tight">
-                Bem-vindo à Caçambaria
+                {isGestao
+                  ? 'Gestão da Caçambaria'
+                  : 'Bem-vindo à Caçambaria'}
               </h2>
               <p className="text-sm text-[#E6E3DC]/90 max-w-md leading-relaxed">
                 Biblioteca Eu Passarinho · Cinema na Laje · Estúdio Wilson
@@ -55,16 +62,19 @@ export function AuthGate({
           <div className="lg:col-span-6 rounded-2xl border border-[#E6E3DC] bg-white p-6 sm:p-10 flex flex-col justify-between gap-8">
             <div className="space-y-4">
               <p className="text-xs text-[#5C5953]">
-                Acesso protegido · Firebase Firestore
+                {isGestao
+                  ? 'Acesso restrito · Administração'
+                  : 'Check-in de visitantes'}
               </p>
               <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#171614] leading-[1.15]">
-                Entre com sua conta Google para continuar
+                {isGestao
+                  ? 'Entre com a conta autorizada da Caçambaria'
+                  : 'Entre com sua conta Google para registrar sua visita'}
               </h1>
               <p className="text-[15px] text-[#5C5953] leading-relaxed">
-                Os cadastros e registros de visita são salvos em tempo real no
-                Firebase com proteção de dados (LGPD). Visitantes acessam apenas
-                seu próprio registro; a equipe da Caçambaria acessa o painel
-                completo e o ranking dos ambientes.
+                {isGestao
+                  ? 'Acompanhe o ranking de ambientes, os maiores frequentadores por período, os cadastros de contatos, o cartaz com QR Code e a exportação em planilha.'
+                  : 'Em poucos segundos você confirma seu cadastro ou se cadastra pela primeira vez e escolhe qual espaço da casa veio visitar hoje.'}
               </p>
             </div>
 
@@ -113,9 +123,9 @@ export function AuthGate({
             </div>
 
             <div className="pt-5 border-t border-[#ECEAE3] text-xs text-[#78746C] leading-relaxed">
-              Ao entrar no tablet da recepção com a conta administradora da
-              Caçambaria, você também pode abrir o modo QR/Recepção para
-              registrar qualquer visitante sem trocar de conta.
+              {isGestao
+                ? 'Conectado ao mesmo banco Firebase do aplicativo de check-in dos frequentadores.'
+                : 'Seus dados ficam protegidos e são usados apenas para registrar sua visita e enviar novidades culturais da casa.'}
             </div>
           </div>
         </div>

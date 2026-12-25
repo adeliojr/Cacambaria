@@ -7,8 +7,8 @@ import {ResilientImage} from './ResilientImage';
 export function QrCodePosterView() {
   const defaultUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}?modo=checkin`
-      : 'https://cacambaria.app/?modo=checkin';
+      ? `${window.location.origin}${window.location.pathname.replace(/\/gestao\/?$/, '/')}`
+      : 'https://cacambaria-checkin.vercel.app/';
 
   const [targetUrl, setTargetUrl] = useState(defaultUrl);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
