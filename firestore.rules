@@ -31,10 +31,6 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isOwner(ownerId) {
-      return isVerifiedUser() && request.auth.uid == ownerId;
-    }
-
     function isAdmin() {
       return isVerifiedUser() && (
         request.auth.token.email == 'adeliojr@gmail.com'
@@ -46,7 +42,7 @@ service cloud.firestore {
       );
     }
 
-    // 3. Entity Validation Blueprints (Synchronized verbatim with firebase-blueprint.json)
+    // 3. Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
     function isValidEmail(val) {
       return val is string
         && val.size() >= 5
@@ -58,14 +54,14 @@ service cloud.firestore {
       return val is string
         && val.size() >= 10
         && val.size() <= 20
-        && val.matches('^[0-9()\\s\\-+]+$');
+        && val.matches('^[0-9()\\s\\-+*]+$');
     }
 
     function isValidCpf(val) {
       return val is string
         && val.size() >= 11
         && val.size() <= 14
-        && val.matches('^[0-9.\\-]+$');
+        && val.matches('^[0-9.\\-*]+$');
     }
 
     function isValidEnvironmentId(val) {
@@ -79,9 +75,7 @@ service cloud.firestore {
     }
 
     function isValidVisitor(data) {
-      return data.ownerId is string
-        && isValidId(data.ownerId)
-        && data.fullName is string
+      return data.fullName is string
         && data.fullName.size() >= 3
         && data.fullName.size() <= 120
         && isValidWhatsapp(data.whatsapp)
@@ -96,10 +90,32 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
+    function isValidDirectoryEntry(data) {
+      return data.displayName is string
+        && data.displayName.size() >= 3
+        && data.displayName.size() <= 120
+        && data.city is string
+        && data.city.size() >= 2
+        && data.city.size() <= 80
+        && data.maskedWhatsapp is string
+        && data.maskedWhatsapp.size() >= 8
+        && data.maskedWhatsapp.size() <= 24
+        && data.maskedCpf is string
+        && data.maskedCpf.size() >= 11
+        && data.maskedCpf.size() <= 18
+        && data.maskedEmail is string
+        && data.maskedEmail.size() >= 4
+        && data.maskedEmail.size() <= 120
+        && data.searchTokens is list
+        && data.searchTokens.size() >= 1
+        && data.searchTokens.size() <= 35
+        && data.searchTokens[0] is string
+        && data.searchTokens[0].size() == 64
+        && data.createdAt is timestamp;
+    }
+
     function isValidVisit(data) {
-      return data.ownerId is string
-        && isValidId(data.ownerId)
-        && data.visitorId is string
+      return data.visitorId is string
         && isValidId(data.visitorId)
         && data.visitorName is string
         && data.visitorName.size() >= 3
@@ -109,7 +125,9 @@ service cloud.firestore {
         && data.visitorCity is string
         && data.visitorCity.size() >= 2
         && data.visitorCity.size() <= 80
-        && isValidEmail(data.visitorEmail)
+        && data.visitorEmail is string
+        && data.visitorEmail.size() >= 4
+        && data.visitorEmail.size() <= 120
         && isValidEnvironmentId(data.environmentId)
         && data.environmentName is string
         && data.environmentName.size() >= 3
@@ -139,19 +157,13 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // 4. Collection: /visitors/{visitorId} (Strict PII Isolation)
+    // 4. Collection: /visitors/{visitorId} (Private PII — Admin Read/Manage Only; Atomic Public Registration)
     match /visitors/{visitorId} {
-      allow get: if isVerifiedUser()
-        && isValidId(visitorId)
-        && (isOwner(existing().ownerId) || isAdmin());
+      allow get: if isValidId(visitorId) && isAdmin();
+      allow list: if isAdmin();
 
-      allow list: if isVerifiedUser()
-        && (existing().ownerId == request.auth.uid || isAdmin());
-
-      allow create: if isVerifiedUser()
-        && isValidId(visitorId)
+      allow create: if isValidId(visitorId)
         && incoming().keys().hasAll([
-          'ownerId',
           'fullName',
           'whatsapp',
           'cpf',
@@ -161,7 +173,6 @@ service cloud.firestore {
           'createdAt'
         ])
         && incoming().keys().hasOnly([
-          'ownerId',
           'fullName',
           'whatsapp',
           'cpf',
@@ -171,60 +182,66 @@ service cloud.firestore {
           'createdAt'
         ])
         && isValidVisitor(incoming())
-        && incoming().ownerId == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/visitor_directory/$(visitorId));
 
-      allow update: if isVerifiedUser()
-        && isValidId(visitorId)
+      allow update: if isValidId(visitorId)
+        && isAdmin()
         && isValidVisitor(incoming())
-        && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().lgpdAccepted == existing().lgpdAccepted
         && incoming().updatedAt == request.time
-        && (
-          (
-            isAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName',
-              'whatsapp',
-              'cpf',
-              'city',
-              'email',
-              'updatedAt'
-            ])
-          )
-          ||
-          (
-            isOwner(existing().ownerId)
-            && incoming().cpf == existing().cpf
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName',
-              'whatsapp',
-              'city',
-              'email',
-              'updatedAt'
-            ])
-          )
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName',
+          'whatsapp',
+          'cpf',
+          'city',
+          'email',
+          'updatedAt'
+        ]);
 
-      allow delete: if isVerifiedUser()
-        && isValidId(visitorId)
-        && isAdmin();
+      allow delete: if isValidId(visitorId) && isAdmin();
     }
 
-    // 5. Collection: /visits/{visitId} (Relational Master Gate to /visitors)
-    match /visits/{visitId} {
-      allow get: if isVerifiedUser()
-        && isValidId(visitId)
-        && (isOwner(existing().ownerId) || isAdmin());
+    // 5. Collection: /visitor_directory/{visitorId} (Masked Display + SHA-256 Lookup Tokens — Zero Raw PII)
+    match /visitor_directory/{visitorId} {
+      allow get: if isValidId(visitorId) && isAdmin();
+      allow list: if isAdmin() || (request.query.limit != null && request.query.limit <= 10);
 
-      allow list: if isVerifiedUser()
-        && (existing().ownerId == request.auth.uid || isAdmin());
-
-      allow create: if isVerifiedUser()
-        && isValidId(visitId)
+      allow create: if isValidId(visitorId)
         && incoming().keys().hasAll([
-          'ownerId',
+          'displayName',
+          'city',
+          'maskedWhatsapp',
+          'maskedCpf',
+          'maskedEmail',
+          'searchTokens',
+          'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'displayName',
+          'city',
+          'maskedWhatsapp',
+          'maskedCpf',
+          'maskedEmail',
+          'searchTokens',
+          'createdAt'
+        ])
+        && isValidDirectoryEntry(incoming())
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/visitors/$(visitorId));
+
+      allow update: if false;
+      allow delete: if isValidId(visitorId) && isAdmin();
+    }
+
+    // 6. Collection: /visits/{visitId} (Private Audit Log — Admin Read Only; Validated Public Check-in)
+    match /visits/{visitId} {
+      allow get: if isValidId(visitId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(visitId)
+        && incoming().keys().hasAll([
           'visitorId',
           'visitorName',
           'visitorWhatsapp',
@@ -238,7 +255,6 @@ service cloud.firestore {
           'createdAt'
         ])
         && incoming().keys().hasOnly([
-          'ownerId',
           'visitorId',
           'visitorName',
           'visitorWhatsapp',
@@ -253,49 +269,35 @@ service cloud.firestore {
           'createdAt'
         ])
         && isValidVisit(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/visitors/$(incoming().visitorId))
-        && (
-          isAdmin()
-          || get(/databases/$(database)/documents/visitors/$(incoming().visitorId)).data.ownerId == request.auth.uid
-        );
+        && exists(/databases/$(database)/documents/visitors/$(incoming().visitorId));
 
       allow update: if false;
-
-      allow delete: if isVerifiedUser()
-        && isValidId(visitId)
-        && isAdmin();
+      allow delete: if isValidId(visitId) && isAdmin();
     }
 
-    // 6. Collection: /admins/{adminId} (Trusted RBAC Registry by UID)
+    // 7. Collection: /admins/{adminId}
     match /admins/{adminId} {
       allow get: if isVerifiedUser()
         && isValidId(adminId)
         && (request.auth.uid == adminId || isAdmin());
-
       allow list: if isAdmin();
-
       allow create: if isAdmin()
         && isValidId(adminId)
         && incoming().keys().hasAll(['email', 'role', 'createdAt'])
         && incoming().keys().hasOnly(['email', 'role', 'createdAt'])
         && isValidAdminUser(incoming())
         && incoming().createdAt == request.time;
-
       allow update: if false;
-
       allow delete: if isAdmin() && isValidId(adminId);
     }
 
-    // 7. Collection: /admin_emails/{adminEmail} (Authorized Management Emails)
+    // 8. Collection: /admin_emails/{adminEmail}
     match /admin_emails/{adminEmail} {
       allow get: if isVerifiedUser()
         && isValidEmail(adminEmail)
         && (request.auth.token.email == adminEmail || isAdmin());
-
       allow list: if isAdmin();
-
       allow create: if isAdmin()
         && isValidEmail(adminEmail)
         && incoming().keys().hasAll(['email', 'label', 'createdAt'])
@@ -303,9 +305,7 @@ service cloud.firestore {
         && isValidAdminEmailDoc(incoming())
         && incoming().email == adminEmail
         && incoming().createdAt == request.time;
-
       allow update: if false;
-
       allow delete: if isAdmin() && isValidEmail(adminEmail);
     }
   }

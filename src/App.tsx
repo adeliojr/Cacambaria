@@ -132,14 +132,27 @@ export default function App() {
     await signOutFirebase();
   };
 
+  // App 1 (Check-in): Opens IMMEDIATELY without Google Sign-In!
+  if (activeMode === 'checkin') {
+    return (
+      <VisitorCheckInApp
+        isAdmin={isAdmin}
+        onOpenManagement={
+          forcedMode ? undefined : () => navigateDualMode('gestao')
+        }
+      />
+    );
+  }
+
+  // App 2 (Gestão da Carol): Protected behind Google Sign-In + Admin check
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F9F8F5] flex items-center justify-center p-6">
         <div className="text-center space-y-2">
           <p className="font-serif text-2xl text-[#171614]">
-            {activeMode === 'gestao' ? 'Caçambaria Gestão' : 'Caçambaria'}
+            Caçambaria Gestão
           </p>
-          <p className="text-xs text-[#5C5953]">Conectando ao Firebase...</p>
+          <p className="text-xs text-[#5C5953]">Verificando acesso...</p>
         </div>
       </div>
     );
@@ -148,7 +161,7 @@ export default function App() {
   if (!user) {
     return (
       <AuthGate
-        mode={activeMode}
+        mode="gestao"
         onSignIn={handleGoogleSignIn}
         isSigningIn={isSigningIn}
         errorMessage={authError}
@@ -156,27 +169,12 @@ export default function App() {
     );
   }
 
-  if (activeMode === 'gestao') {
-    return (
-      <ManagementApp
-        user={user}
-        isAdmin={isAdmin}
-        onSignOut={handleSignOut}
-        onOpenCheckIn={
-          forcedMode ? undefined : () => navigateDualMode('checkin')
-        }
-      />
-    );
-  }
-
   return (
-    <VisitorCheckInApp
+    <ManagementApp
       user={user}
       isAdmin={isAdmin}
       onSignOut={handleSignOut}
-      onOpenManagement={
-        forcedMode ? undefined : () => navigateDualMode('gestao')
-      }
+      onOpenCheckIn={forcedMode ? undefined : () => navigateDualMode('checkin')}
     />
   );
 }

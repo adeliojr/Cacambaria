@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {User} from 'firebase/auth';
 import {
   BarChart3,
@@ -22,8 +22,8 @@ import {
   removeAdminEmailInFirestore,
   seedDemoDataInFirestore,
   subscribeAdminEmails,
-  subscribeVisitors,
-  subscribeVisits,
+  subscribeVisitorsAdmin,
+  subscribeVisitsAdmin,
 } from '../firebase';
 import {AnalyticsView} from '../components/AnalyticsView';
 import {TopVisitorsView} from '../components/TopVisitorsView';
@@ -47,7 +47,7 @@ interface ManagementAppProps {
 
 /**
  * Dedicated Application 2: Caçambaria Gestão (Carol & Authorized Team)
- * Connected to the exact same Firebase Firestore database as VisitorCheckInApp.
+ * Protected by Google Auth + Admin allowlist; joins full unmasked PII from /visitors onto /visits.
  */
 export function ManagementApp({
   user,
@@ -57,7 +57,7 @@ export function ManagementApp({
 }: ManagementAppProps) {
   const [view, setView] = useState<ManagementView>('ambientes');
   const [visitors, setVisitors] = useState<Visitor[]>([]);
-  const [visits, setVisits] = useState<VisitRecord[]>([]);
+  const [rawVisits, setRawVisits] = useState<VisitRecord[]>([]);
   const [adminEmails, setAdminEmails] = useState<AdminEmailEntry[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [firestoreError, setFirestoreError] = useState<Error | null>(null);
@@ -86,9 +86,7 @@ export function ManagementApp({
       }
     };
 
-    const unsubVisitors = subscribeVisitors(
-      user,
-      true,
+    const unsubVisitors = subscribeVisitorsAdmin(
       (list) => {
         setVisitors(list);
         visitorsLoaded = true;
@@ -97,11 +95,9 @@ export function ManagementApp({
       (err) => setFirestoreError(err)
     );
 
-    const unsubVisits = subscribeVisits(
-      user,
-      true,
+    const unsubVisits = subscribeVisitsAdmin(
       (list) => {
-        setVisits(list);
+        setRawVisits(list);
         visitsLoaded = true;
         markDone();
       },
@@ -120,6 +116,23 @@ export function ManagementApp({
     };
   }, [uid, isAdmin]);
 
+  // Enrich visits with full unmasked contact info from /visitors for Carol's tables, rankings & CSV exports
+  const visits = useMemo(() => {
+    const byId = new Map(visitors.map((v) => [v.id, v]));
+    return rawVisits.map((visit) => {
+      const fullVisitor = byId.get(visit.visitorId);
+      if (!fullVisitor) return visit;
+      return {
+        ...visit,
+        visitorName: fullVisitor.fullName,
+        visitorWhatsapp: fullVisitor.whatsapp,
+        visitorCpf: fullVisitor.cpf,
+        visitorCity: fullVisitor.city,
+        visitorEmail: fullVisitor.email,
+      };
+    });
+  }, [rawVisits, visitors]);
+
   const showNotice = (message: string) => {
     setToast(message);
     window.setTimeout(() => {
@@ -127,7 +140,6 @@ export function ManagementApp({
     }, 3400);
   };
 
-  // Block any non-admin user from accessing the Management app
   if (!isAdmin) {
     return (
       <div className="min-h-screen bg-[#F9F8F5] text-[#171614] flex flex-col items-center justify-center p-6">
@@ -170,7 +182,7 @@ export function ManagementApp({
   }
 
   const handleDeleteVisitor = async (visitorId: string) => {
-    const relatedVisitIds = visits
+    const relatedVisitIds = rawVisits
       .filter((v) => v.visitorId === visitorId)
       .map((v) => v.id);
     try {
@@ -207,7 +219,7 @@ export function ManagementApp({
 
   const handleLoadDemoData = async () => {
     try {
-      await seedDemoDataInFirestore(user);
+      await seedDemoDataInFirestore();
       showNotice('Visitas de teste salvas no Firebase.');
     } catch (err) {
       setFirestoreError(err instanceof Error ? err : new Error(String(err)));
@@ -232,7 +244,6 @@ export function ManagementApp({
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
       <header className="no-print sticky top-0 z-30 bg-[#F9F8F5]/95 backdrop-blur-md border-b border-[#E6E3DC]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single wordmark */}
           <button
             type="button"
             onClick={() => setView('ambientes')}
@@ -241,7 +252,6 @@ export function ManagementApp({
             Caçambaria Gestão
           </button>
 
-          {/* Zone 2: 4 concise single-line nav links */}
           <nav
             aria-label="Navegação da gestão"
             className="hidden md:flex items-center gap-7 text-sm font-medium"
@@ -265,7 +275,6 @@ export function ManagementApp({
             })}
           </nav>
 
-          {/* Zone 3: 1 primary CTA */}
           <button
             type="button"
             onClick={() => setIsExportOpen(true)}

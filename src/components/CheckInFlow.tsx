@@ -1,10 +1,11 @@
-import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
+import {FormEvent, useEffect, useRef, useState} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   Clock,
+  Loader2,
   MapPin,
   Search,
   UserCheck,
@@ -16,7 +17,7 @@ import {
   LGPD_NOTICE_TEXT,
   OTHER_ACTIVITY_SUGGESTIONS,
 } from '../data/environments';
-import {EnvironmentId, VisitRecord, Visitor} from '../types';
+import {DirectoryVisitor, EnvironmentId, VisitRecord, Visitor} from '../types';
 import {
   captureCurrentDateTime,
   formatCPF,
@@ -24,39 +25,38 @@ import {
   getFirstName,
   isValidCPF,
   isValidEmail,
-  maskCPF,
-  maskEmail,
-  maskWhatsApp,
   onlyDigits,
-  searchVisitors,
 } from '../utils/formatters';
 import {ResilientImage} from './ResilientImage';
 
 type CheckInStep = 'question' | 'register' | 'search' | 'environment' | 'done';
 
 interface CheckInFlowProps {
-  visitors: Visitor[];
-  visits: VisitRecord[];
+  onSearchDirectory: (query: string) => Promise<DirectoryVisitor[]>;
+  onFindDuplicate: (
+    cpf: string,
+    whatsapp: string
+  ) => Promise<DirectoryVisitor | null>;
   onRegisterVisitor: (
     data: Omit<Visitor, 'id' | 'createdAt' | 'lgpdAcceptedAt'>
-  ) => Promise<Visitor>;
+  ) => Promise<DirectoryVisitor>;
   onRecordVisit: (
-    visitor: Visitor,
+    visitor: DirectoryVisitor,
     environmentId: EnvironmentId,
     otherDetail?: string
   ) => Promise<VisitRecord>;
-  isKioskMode?: boolean;
 }
 
 export function CheckInFlow({
-  visitors,
-  visits,
+  onSearchDirectory,
+  onFindDuplicate,
   onRegisterVisitor,
   onRecordVisit,
-  isKioskMode = false,
 }: CheckInFlowProps) {
   const [step, setStep] = useState<CheckInStep>('question');
-  const [activeVisitor, setActiveVisitor] = useState<Visitor | null>(null);
+  const [activeVisitor, setActiveVisitor] = useState<DirectoryVisitor | null>(
+    null
+  );
   const [completedVisit, setCompletedVisit] = useState<VisitRecord | null>(null);
 
   // Live clock for automatic date/time display
@@ -70,11 +70,17 @@ export function CheckInFlow({
   const [email, setEmail] = useState('');
   const [lgpdAccepted, setLgpdAccepted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [existingMatch, setExistingMatch] = useState<Visitor | null>(null);
+  const [existingMatch, setExistingMatch] = useState<DirectoryVisitor | null>(
+    null
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Scenario 2 (Broad Search) state
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<DirectoryVisitor[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Environment selection state
@@ -102,20 +108,49 @@ export function CheckInFlow({
     }
   }, [selectedEnv]);
 
-  const searchResults = useMemo(
-    () => searchVisitors(searchQuery, visitors, visits),
-    [searchQuery, visitors, visits]
-  );
+  // Debounced broad Firestore directory lookup (quota-efficient, zero raw PII)
+  useEffect(() => {
+    if (step !== 'search') return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setIsSearching(false);
+      setHasSearched(false);
+      setSearchError(null);
+      return;
+    }
 
-  const todayVisitCount = useMemo(() => {
-    const today = nowClock.dateFormatted;
-    return visits.filter((v) => v.dateFormatted === today).length;
-  }, [visits, nowClock.dateFormatted]);
+    let cancelled = false;
+    setIsSearching(true);
+    setSearchError(null);
 
-  const activeVisitorVisitTotal = useMemo(() => {
-    if (!activeVisitor) return 0;
-    return visits.filter((v) => v.visitorId === activeVisitor.id).length;
-  }, [visits, activeVisitor]);
+    const timer = window.setTimeout(async () => {
+      try {
+        const matches = await onSearchDirectory(trimmed);
+        if (!cancelled) {
+          setSearchResults(matches);
+          setHasSearched(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setSearchError(
+            'Não foi possível consultar os cadastros agora. Tente novamente em instantes.'
+          );
+          setSearchResults([]);
+          setHasSearched(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSearching(false);
+        }
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, step, onSearchDirectory]);
 
   const resetAll = () => {
     setStep('question');
@@ -130,6 +165,9 @@ export function CheckInFlow({
     setFormError(null);
     setExistingMatch(null);
     setSearchQuery('');
+    setSearchResults([]);
+    setHasSearched(false);
+    setSearchError(null);
     setSelectedEnv(null);
     setOtherDetail('');
     setEnvError(null);
@@ -194,22 +232,17 @@ export function CheckInFlow({
       return;
     }
 
-    // Check if CPF or WhatsApp already exists to prevent duplicate contacts
-    const duplicate = visitors.find(
-      (v) =>
-        onlyDigits(v.cpf) === cpfDigits ||
-        onlyDigits(v.whatsapp) === phoneDigits
-    );
-    if (duplicate) {
-      setExistingMatch(duplicate);
-      setFormError(
-        'Encontramos um cadastro existente com este CPF ou WhatsApp. Você pode continuar direto para os ambientes.'
-      );
-      return;
-    }
-
     setIsSubmitting(true);
     try {
+      const duplicate = await onFindDuplicate(cpfDigits, phoneDigits);
+      if (duplicate) {
+        setExistingMatch(duplicate);
+        setFormError(
+          'Encontramos um cadastro existente com este CPF ou WhatsApp. Você pode continuar direto para os ambientes.'
+        );
+        return;
+      }
+
       const created = await onRegisterVisitor({
         fullName: trimmedName,
         whatsapp: formatWhatsApp(phoneDigits),
@@ -222,14 +255,14 @@ export function CheckInFlow({
       setStep('environment');
     } catch {
       setFormError(
-        'Não foi possível salvar seu cadastro no Firebase. Verifique sua conexão e tente novamente.'
+        'Não foi possível salvar seu cadastro agora. Verifique sua conexão e tente novamente.'
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSelectReturningVisitor = (visitor: Visitor) => {
+  const handleSelectReturningVisitor = (visitor: DirectoryVisitor) => {
     setActiveVisitor(visitor);
     setSelectedEnv(null);
     setOtherDetail('');
@@ -265,7 +298,7 @@ export function CheckInFlow({
       setStep('done');
     } catch {
       setEnvError(
-        'Não foi possível registrar a visita no Firebase. Tente novamente.'
+        'Não foi possível registrar sua visita agora. Tente novamente.'
       );
     } finally {
       setIsSubmitting(false);
@@ -274,9 +307,9 @@ export function CheckInFlow({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-      {/* Editorial Atelier Left Column (Desktop full visual anchor; subtle compact header on mobile) */}
+      {/* Editorial Atelier Left Column */}
       <aside className="order-2 lg:order-1 lg:col-span-5 flex flex-col">
-        <div className="relative overflow-hidden rounded-2xl border border-[#E6E3DC] bg-[#171614] flex flex-col justify-between min-h-[300px] lg:min-h-[620px] lg:h-full">
+        <div className="relative overflow-hidden rounded-2xl border border-[#E6E3DC] bg-[#171614] flex flex-col justify-between min-h-[280px] lg:min-h-[600px] lg:h-full">
           <ResilientImage
             src={ATELIER_HERO_IMAGE}
             alt="Pátio interno do atelier Caçambaria com plantas, livros e mesas de madeira sob luz natural"
@@ -291,10 +324,6 @@ export function CheckInFlow({
           <div className="relative z-10 p-6 sm:p-8 flex items-center justify-between text-xs text-[#F9F8F5]/85">
             <span className="font-mono tabular-nums tracking-wide">
               {nowClock.dateFormatted} · {nowClock.timeFormatted}
-            </span>
-            <span className="font-mono tabular-nums">
-              {todayVisitCount}{' '}
-              {todayVisitCount === 1 ? 'entrada hoje' : 'entradas hoje'}
             </span>
           </div>
 
@@ -328,7 +357,7 @@ export function CheckInFlow({
         className="order-1 lg:order-2 lg:col-span-7 flex flex-col"
       >
         <div className="rounded-2xl border border-[#E6E3DC] bg-white p-6 sm:p-8 lg:p-10 flex-1 flex flex-col justify-between">
-          {/* STEP 0: Initial Question */}
+          {/* STEP 0: Initial Question (Opens immediately, zero login required) */}
           {step === 'question' && (
             <div className="flex-1 flex flex-col justify-between gap-8">
               <div className="space-y-4">
@@ -338,12 +367,6 @@ export function CheckInFlow({
                   <span className="font-mono tabular-nums">
                     {nowClock.dateFormatted} às {nowClock.timeFormatted.slice(0, 5)}
                   </span>
-                  {isKioskMode && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>Acesso via QR Code</span>
-                    </>
-                  )}
                 </div>
 
                 <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#171614] leading-[1.15]">
@@ -352,7 +375,8 @@ export function CheckInFlow({
 
                 <p className="text-[15px] text-[#5C5953] leading-relaxed max-w-xl">
                   Leva menos de um minuto. Se já veio antes, basta localizar seu
-                  nome ou telefone e escolher qual espaço vai visitar hoje.
+                  nome, celular ou outro dado e escolher qual espaço vai visitar
+                  hoje.
                 </p>
               </div>
 
@@ -361,9 +385,11 @@ export function CheckInFlow({
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
+                    setSearchResults([]);
+                    setHasSearched(false);
                     setStep('search');
                   }}
-                  className="group min-h-[120px] rounded-xl border border-[#144D3A] bg-[#144D3A] text-white p-6 text-left flex flex-col justify-between gap-4 hover:bg-[#0F3D2E] active:scale-[0.99] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#144D3A] cursor-pointer"
+                  className="group min-h-[124px] rounded-xl border border-[#144D3A] bg-[#144D3A] text-white p-6 text-left flex flex-col justify-between gap-4 hover:bg-[#0F3D2E] active:scale-[0.99] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#144D3A] cursor-pointer"
                 >
                   <div className="flex items-center justify-between w-full">
                     <span className="font-serif text-2xl font-medium">Sim</span>
@@ -377,7 +403,7 @@ export function CheckInFlow({
                       Já tenho cadastro
                     </p>
                     <p className="text-xs text-white/75 leading-relaxed">
-                      Identifique-se por nome, WhatsApp, CPF ou e-mail.
+                      Identifique-se por nome, WhatsApp, CPF, cidade ou e-mail.
                     </p>
                   </div>
                 </button>
@@ -389,7 +415,7 @@ export function CheckInFlow({
                     setExistingMatch(null);
                     setStep('register');
                   }}
-                  className="group min-h-[120px] rounded-xl border border-[#D4CFC4] bg-[#F9F8F5] text-[#171614] p-6 text-left flex flex-col justify-between gap-4 hover:border-[#144D3A] hover:bg-white active:scale-[0.99] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#144D3A] cursor-pointer"
+                  className="group min-h-[124px] rounded-xl border border-[#D4CFC4] bg-[#F9F8F5] text-[#171614] p-6 text-left flex flex-col justify-between gap-4 hover:border-[#144D3A] hover:bg-white active:scale-[0.99] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#144D3A] cursor-pointer"
                 >
                   <div className="flex items-center justify-between w-full">
                     <span className="font-serif text-2xl font-medium">Não</span>
@@ -409,16 +435,8 @@ export function CheckInFlow({
                 </button>
               </div>
 
-              <div className="pt-5 border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-3 text-xs text-[#5C5953]">
-                <span>
-                  Data e hora registradas automaticamente na entrada
-                </span>
-                <span className="font-mono tabular-nums">
-                  {visitors.length}{' '}
-                  {visitors.length === 1
-                    ? 'frequentador cadastrado'
-                    : 'frequentadores cadastrados'}
-                </span>
+              <div className="pt-5 border-t border-[#ECEAE3] text-xs text-[#5C5953]">
+                Data e hora registradas automaticamente na sua chegada.
               </div>
             </div>
           )}
@@ -553,7 +571,7 @@ export function CheckInFlow({
                   </div>
                 </div>
 
-                {/* Mandatory LGPD Consent Notice */}
+                {/* Consent text without "Aviso LGPD" prefix */}
                 <label
                   htmlFor="cad-lgpd"
                   className="flex items-start gap-3.5 rounded-xl border border-[#E6E3DC] bg-[#F9F8F5] p-4 cursor-pointer hover:border-[#144D3A]/50 transition-colors"
@@ -584,7 +602,7 @@ export function CheckInFlow({
                         onClick={() => handleSelectReturningVisitor(existingMatch)}
                         className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-[#144D3A] text-white text-sm font-medium hover:bg-[#0F3D2E] transition-colors whitespace-nowrap cursor-pointer"
                       >
-                        Continuar como {getFirstName(existingMatch.fullName)}
+                        Continuar como {getFirstName(existingMatch.displayName)}
                         <ArrowRight className="w-4 h-4" aria-hidden="true" />
                       </button>
                     )}
@@ -612,7 +630,7 @@ export function CheckInFlow({
             </form>
           )}
 
-          {/* STEP 1B: Scenario 2 — Broad Multi-Field Returning Visitor Search */}
+          {/* STEP 1B: Scenario 2 — Broad Privacy-Safe Returning Visitor Search */}
           {step === 'search' && (
             <div className="flex-1 flex flex-col justify-between gap-6">
               <div className="space-y-5">
@@ -641,16 +659,23 @@ export function CheckInFlow({
                 </div>
 
                 <div className="relative">
-                  <Search
-                    className="w-5 h-5 text-[#78746C] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
+                  {isSearching ? (
+                    <Loader2
+                      className="w-5 h-5 text-[#144D3A] animate-spin absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Search
+                      className="w-5 h-5 text-[#78746C] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                  )}
                   <input
                     ref={searchInputRef}
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Ex.: Maria, 98412-3301, 390.533, campinas..."
+                    placeholder="Ex.: Maria, 98412-3301, 3301, CPF, cidade ou e-mail..."
                     aria-label="Buscar cadastro por nome, WhatsApp, CPF, e-mail ou cidade"
                     className="w-full min-h-[52px] rounded-xl border border-[#D4CFC4] bg-[#FDFCFA] pl-12 pr-4 py-3 text-base text-[#171614] placeholder:text-[#8E8A82] focus:border-[#144D3A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#144D3A]/15 transition-colors"
                   />
@@ -658,42 +683,36 @@ export function CheckInFlow({
 
                 {/* Search Results Area */}
                 <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
-                  {visitors.length === 0 ? (
-                    <div className="rounded-xl border border-[#E6E3DC] bg-[#F9F8F5] p-6 text-center space-y-3">
-                      <p className="text-sm text-[#171614] font-medium">
-                        Ainda não há cadastros registrados para sua conta.
-                      </p>
-                      <p className="text-xs text-[#5C5953]">
-                        Faça seu primeiro cadastro agora para registrar sua
-                        entrada na Caçambaria.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={prefillRegisterFromSearch}
-                        className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#144D3A] text-white text-sm font-medium hover:bg-[#0F3D2E] transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        Fazer meu cadastro
-                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                      </button>
+                  {searchError ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#9A3412]/25 bg-[#FEF3EE] p-4 text-sm text-[#7C2D12]"
+                    >
+                      {searchError}
                     </div>
-                  ) : searchQuery.trim().length === 0 ? (
+                  ) : searchQuery.trim().length < 2 ? (
                     <div className="rounded-xl border border-dashed border-[#D4CFC4] bg-[#FAF9F6] p-5 text-sm text-[#5C5953] space-y-1.5">
                       <p className="font-medium text-[#171614]">
                         Busca ampla ativada
                       </p>
                       <p className="text-xs leading-relaxed">
-                        Você pode digitar apenas o primeiro nome, os últimos 4
-                        dígitos do WhatsApp, parte do CPF, cidade ou e-mail.
+                        Você pode digitar o primeiro nome, sobrenome, os últimos
+                        4 dígitos do WhatsApp, número completo, CPF, cidade ou
+                        e-mail.
                       </p>
                     </div>
-                  ) : searchResults.length === 0 ? (
+                  ) : isSearching && !hasSearched ? (
+                    <div className="rounded-xl border border-[#E6E3DC] bg-[#FAF9F6] p-6 text-center text-sm text-[#5C5953]">
+                      Procurando seu cadastro...
+                    </div>
+                  ) : hasSearched && searchResults.length === 0 ? (
                     <div className="rounded-xl border border-[#E6E3DC] bg-[#F9F8F5] p-6 space-y-3">
                       <p className="text-sm font-medium text-[#171614]">
                         Nenhum cadastro encontrado para &ldquo;{searchQuery}&rdquo;.
                       </p>
                       <p className="text-xs text-[#5C5953] leading-relaxed">
-                        Tente buscar por outro dado (como telefone ou e-mail) ou
-                        faça seu cadastro rapidamente agora.
+                        Tente buscar por outro dado (como WhatsApp, CPF ou
+                        e-mail) ou faça seu cadastro rapidamente agora.
                       </p>
                       <button
                         type="button"
@@ -706,42 +725,31 @@ export function CheckInFlow({
                     </div>
                   ) : (
                     <div className="divide-y divide-[#ECEAE3] rounded-xl border border-[#E6E3DC] bg-white overflow-hidden">
-                      {searchResults.slice(0, 8).map((match) => (
+                      {searchResults.map((match) => (
                         <button
-                          key={match.visitor.id}
+                          key={match.id}
                           type="button"
-                          onClick={() =>
-                            handleSelectReturningVisitor(match.visitor)
-                          }
+                          onClick={() => handleSelectReturningVisitor(match)}
                           className="w-full p-4 sm:p-5 text-left hover:bg-[#F9F8F5] active:bg-[#F1EFE9] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer"
                         >
                           <div className="space-y-1 min-w-0">
                             <p className="font-medium text-[15px] text-[#171614] truncate">
-                              {match.visitor.fullName}
+                              {match.displayName}
                             </p>
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#5C5953]">
                               <span className="font-mono tabular-nums">
-                                {maskWhatsApp(match.visitor.whatsapp)}
+                                {match.maskedWhatsapp}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono tabular-nums">
-                                CPF {maskCPF(match.visitor.cpf)}
+                                CPF {match.maskedCpf}
                               </span>
                               <span aria-hidden="true">·</span>
-                              <span>{match.visitor.city}</span>
+                              <span>{match.city}</span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#78746C]">
-                              <span>{maskEmail(match.visitor.email)}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>
-                                Encontrado por {match.matchedFields.join(', ')}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums">
-                                {match.visitCount}{' '}
-                                {match.visitCount === 1 ? 'visita' : 'visitas'}
-                              </span>
-                            </div>
+                            <p className="text-xs text-[#78746C]">
+                              {match.maskedEmail}
+                            </p>
                           </div>
 
                           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[#144D3A] whitespace-nowrap shrink-0">
@@ -788,7 +796,7 @@ export function CheckInFlow({
 
                 <div className="space-y-1.5">
                   <p className="text-xs text-[#144D3A] font-medium">
-                    Olá, {getFirstName(activeVisitor.fullName)} ·{' '}
+                    Olá, {getFirstName(activeVisitor.displayName)} ·{' '}
                     <span className="font-mono tabular-nums text-[#5C5953] font-normal">
                       {nowClock.dateFormatted} às {nowClock.timeFormatted.slice(0, 5)}
                     </span>
@@ -1001,19 +1009,12 @@ export function CheckInFlow({
                       {completedVisit.timeFormatted}
                     </dd>
                   </div>
-                  <div className="py-3.5 flex items-center justify-between gap-4 text-sm">
-                    <dt className="text-[#5C5953]">Total de visitas</dt>
-                    <dd className="font-mono tabular-nums text-[#171614]">
-                      {activeVisitorVisitTotal}{' '}
-                      {activeVisitorVisitTotal === 1 ? 'visita' : 'visitas'}
-                    </dd>
-                  </div>
                 </dl>
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                 <p className="text-xs text-[#5C5953]">
-                  Registro sincronizado no Firebase e pronto para exportação.
+                  Presença registrada automaticamente na Caçambaria.
                 </p>
                 <button
                   type="button"

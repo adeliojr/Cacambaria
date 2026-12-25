@@ -2,67 +2,51 @@
   "entities": {
     "Visitor": {
       "title": "Visitor",
-      "description": "Cadastro de frequentador da Caçambaria com dados de contato e aceite de uso de dados.",
+      "description": "Cadastro completo de frequentador da Caçambaria (leitura restrita à gestão).",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID do usuário autenticado responsável pelo cadastro."
-        },
         "fullName": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 120,
-          "description": "Nome completo do frequentador."
+          "maxLength": 120
         },
         "whatsapp": {
           "type": "string",
           "minLength": 10,
           "maxLength": 20,
-          "pattern": "^[0-9()\\s\\-+]+$",
-          "description": "Número de WhatsApp formatado com DDD."
+          "pattern": "^[0-9()\\s\\-+*]+$"
         },
         "cpf": {
           "type": "string",
           "minLength": 11,
           "maxLength": 14,
-          "pattern": "^[0-9.\\-]+$",
-          "description": "CPF do frequentador."
+          "pattern": "^[0-9.\\-*]+$"
         },
         "city": {
           "type": "string",
           "minLength": 2,
-          "maxLength": 80,
-          "description": "Cidade de residência."
+          "maxLength": 80
         },
         "email": {
           "type": "string",
           "format": "email",
           "minLength": 5,
           "maxLength": 120,
-          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
-          "description": "E-mail do frequentador."
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
         },
         "lgpdAccepted": {
-          "type": "boolean",
-          "description": "Confirmação explícita de concordância com o uso dos dados."
+          "type": "boolean"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Timestamp do servidor no momento do cadastro."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Timestamp do servidor na última atualização."
+          "format": "date-time"
         }
       },
       "required": [
-        "ownerId",
         "fullName",
         "whatsapp",
         "cpf",
@@ -72,58 +56,92 @@
         "createdAt"
       ]
     },
+    "VisitorDirectoryEntry": {
+      "title": "VisitorDirectoryEntry",
+      "description": "Índice mascarado e sem dados sensíveis expostos para busca ampla no check-in sem login.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "maskedWhatsapp": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 24
+        },
+        "maskedCpf": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 18
+        },
+        "maskedEmail": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 120
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Hashes SHA-256 (até 35 tokens) para busca ampla por nome, WhatsApp, CPF, cidade ou e-mail."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "displayName",
+        "city",
+        "maskedWhatsapp",
+        "maskedCpf",
+        "maskedEmail",
+        "searchTokens",
+        "createdAt"
+      ]
+    },
     "Visit": {
       "title": "Visit",
       "description": "Registro de entrada de um frequentador em um ambiente específico da Caçambaria.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID do usuário autenticado que registrou a visita."
-        },
         "visitorId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "ID do documento de cadastro em /visitors."
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "visitorName": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 120,
-          "description": "Snapshot do nome completo do visitante."
+          "maxLength": 120
         },
         "visitorWhatsapp": {
           "type": "string",
           "minLength": 10,
           "maxLength": 20,
-          "pattern": "^[0-9()\\s\\-+]+$",
-          "description": "Snapshot do WhatsApp do visitante."
+          "pattern": "^[0-9()\\s\\-+*]+$"
         },
         "visitorCpf": {
           "type": "string",
           "minLength": 11,
           "maxLength": 14,
-          "pattern": "^[0-9.\\-]+$",
-          "description": "Snapshot do CPF do visitante."
+          "pattern": "^[0-9.\\-*]+$"
         },
         "visitorCity": {
           "type": "string",
           "minLength": 2,
-          "maxLength": 80,
-          "description": "Snapshot da cidade do visitante."
+          "maxLength": 80
         },
         "visitorEmail": {
           "type": "string",
-          "format": "email",
-          "minLength": 5,
-          "maxLength": 120,
-          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
-          "description": "Snapshot do e-mail do visitante."
+          "minLength": 4,
+          "maxLength": 120
         },
         "environmentId": {
           "type": "string",
@@ -133,43 +151,36 @@
             "estudio-wilson-moraes",
             "passarinhando-cafe",
             "outros"
-          ],
-          "description": "Identificador do ambiente visitado."
+          ]
         },
         "environmentName": {
           "type": "string",
           "minLength": 3,
-          "maxLength": 80,
-          "description": "Nome legível do ambiente visitado."
+          "maxLength": 80
         },
         "otherDetail": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 240,
-          "description": "Motivo livre quando o ambiente selecionado é Outros."
+          "maxLength": 240
         },
         "dateFormatted": {
           "type": "string",
           "minLength": 10,
           "maxLength": 10,
-          "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
-          "description": "Data local formatada DD/MM/AAAA."
+          "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$"
         },
         "timeFormatted": {
           "type": "string",
           "minLength": 8,
           "maxLength": 8,
-          "pattern": "^[0-9]{2}:[0-9]{2}:[0-9]{2}$",
-          "description": "Hora local formatada HH:MM:SS."
+          "pattern": "^[0-9]{2}:[0-9]{2}:[0-9]{2}$"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Timestamp do servidor no momento do check-in."
+          "format": "date-time"
         }
       },
       "required": [
-        "ownerId",
         "visitorId",
         "visitorName",
         "visitorWhatsapp",
@@ -193,25 +204,22 @@
           "format": "email",
           "minLength": 5,
           "maxLength": 120,
-          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
-          "description": "E-mail do administrador."
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
         },
         "role": {
           "type": "string",
-          "enum": ["admin"],
-          "description": "Papel administrativo fixo."
+          "enum": ["admin"]
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Timestamp do servidor na concessão do acesso."
+          "format": "date-time"
         }
       },
       "required": ["email", "role", "createdAt"]
     },
     "AdminEmail": {
       "title": "AdminEmail",
-      "description": "E-mail Google autorizado para acessar o aplicativo Caçambaria Gestão (ex.: Carol).",
+      "description": "E-mail Google autorizado para acessar o aplicativo Caçambaria Gestão.",
       "type": "object",
       "properties": {
         "email": {
@@ -219,19 +227,16 @@
           "format": "email",
           "minLength": 5,
           "maxLength": 120,
-          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
-          "description": "E-mail Google em minúsculas autorizado para a gestão."
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
         },
         "label": {
           "type": "string",
           "minLength": 2,
-          "maxLength": 80,
-          "description": "Nome ou função da pessoa autorizada (ex.: Carol - Caçambaria)."
+          "maxLength": 80
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Timestamp do servidor quando o acesso foi concedido."
+          "format": "date-time"
         }
       },
       "required": ["email", "label", "createdAt"]
@@ -242,13 +247,19 @@
       "schema": {
         "$ref": "#/entities/Visitor"
       },
-      "description": "Cadastros de frequentadores da Caçambaria contendo PII isolada por ownerId ou admin."
+      "description": "Cadastros completos de frequentadores com leitura restrita a administradores."
+    },
+    "/visitor_directory/{visitorId}": {
+      "schema": {
+        "$ref": "#/entities/VisitorDirectoryEntry"
+      },
+      "description": "Índice mascarado com tokens SHA-256 para busca ampla de frequentadores sem login."
     },
     "/visits/{visitId}": {
       "schema": {
         "$ref": "#/entities/Visit"
       },
-      "description": "Histórico cronológico de visitas vinculadas a um cadastro em /visitors e a um ambiente."
+      "description": "Histórico cronológico de visitas vinculadas a um cadastro em /visitors."
     },
     "/admins/{adminId}": {
       "schema": {

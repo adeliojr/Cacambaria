@@ -26,6 +26,16 @@ export interface Visitor {
   createdAt: string;
 }
 
+export interface DirectoryVisitor {
+  id: string;
+  displayName: string;
+  city: string;
+  maskedWhatsapp: string;
+  maskedCpf: string;
+  maskedEmail: string;
+  createdAt: string;
+}
+
 export interface VisitRecord {
   id: string;
   visitorId: string;
