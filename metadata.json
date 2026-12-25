@@ -1,0 +1,6 @@
+{
+  "name": "Caçambaria",
+  "description": "Aplicativo de check-in via QR Code, cadastro de frequentadores e acompanhamento de visitas por ambiente da Caçambaria.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
