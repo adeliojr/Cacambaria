@@ -92,6 +92,15 @@ export default function App() {
   const navigateDualMode = (target: AppMode) => {
     if (forcedMode) return;
     setRouteMode(target);
+    const isGitHubPages =
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('github.io');
+
+    if (isGitHubPages) {
+      window.location.hash = target === 'gestao' ? '#gestao' : '';
+      return;
+    }
+
     const nextUrl = target === 'gestao' ? '/gestao' : '/';
     try {
       window.history.pushState({}, '', nextUrl);

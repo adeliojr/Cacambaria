@@ -1,7 +1,11 @@
+import atelierHeroImage from '../assets/images/cacambaria_atelier_hero_1798168576807.jpg';
+import bibliotecaImage from '../assets/images/espaco_biblioteca_passarinho_1798168577862.jpg';
+import cinemaLajeImage from '../assets/images/espaco_cinema_laje_1798168578014.jpg';
+import estudioWilsonMusicaImage from '../assets/images/espaco_estudio_wilson_musica_1798212430687.jpg';
+import passarinhandoCafeImage from '../assets/images/espaco_passarinhando_cafe_1798168578624.jpg';
 import {EnvironmentOption} from '../types';
 
-export const ATELIER_HERO_IMAGE =
-  '/src/assets/images/cacambaria_atelier_hero_1798168576807.jpg';
+export const ATELIER_HERO_IMAGE = atelierHeroImage;
 
 export const LGPD_NOTICE_TEXT =
   'Ao preencher seu cadastro, você concorda com o uso dos seus dados para controle de visitas e envio de novidades culturais';
@@ -12,7 +16,7 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     name: 'Biblioteca Eu Passarinho',
     shortName: 'Biblioteca',
     description: 'Acervo literário, leitura, poesia, pesquisas e rodas de conversa.',
-    image: '/src/assets/images/espaco_biblioteca_passarinho_1798168577862.jpg',
+    image: bibliotecaImage,
     accentColor: '#144D3A',
   },
   {
@@ -20,7 +24,7 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     name: 'Cinema na Laje',
     shortName: 'Cinema na Laje',
     description: 'Mostras independentes, sessões comentadas e cinema a céu aberto.',
-    image: '/src/assets/images/espaco_cinema_laje_1798168578014.jpg',
+    image: cinemaLajeImage,
     accentColor: '#2B4C7E',
   },
   {
@@ -28,7 +32,7 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     name: 'Estúdio Wilson Moraes',
     shortName: 'Estúdio Wilson',
     description: 'Estúdio musical: gravações, ensaios, produção e encontros sonoros.',
-    image: '/src/assets/images/espaco_estudio_wilson_musica_1798212430687.jpg',
+    image: estudioWilsonMusicaImage,
     accentColor: '#925E18',
   },
   {
@@ -36,7 +40,7 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     name: 'Passarinhando Café',
     shortName: 'Passarinhando',
     description: 'Café coado artesanal, encontros no pátio e pausas culturais.',
-    image: '/src/assets/images/espaco_passarinhando_cafe_1798168578624.jpg',
+    image: passarinhandoCafeImage,
     accentColor: '#6B4423',
   },
   {
